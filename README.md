@@ -32,12 +32,12 @@ Attacks are **never used for training**. They only appear in the test data.
 │   ├── gan.py             # GAN model + training (saves checkpoints)
 │   ├── evaluate.py        # AUROC, AUPRC, detection rate @ 5% FPR, per attack type
 │   ├── load_logs.py       # combine Zeek conn/dns logs into conn_all.csv / dns_all.csv
-│   ├── features_home.py   # home logs -> feature rows + attack labels   (TODO)
-│   └── alert.py           # score new Zeek logs and print alerts          (TODO)
+│   ├── features_home.py   # home logs -> feature rows + attack labels   (Joshua)
+│   └── alert.py           # score new Zeek logs and print alerts          (Joshua)
 ├── attacks/
 │   ├── attack_log.csv     # date, attack, attacker IP, target IP, start, end, command
-│   ├── dga_lookups.py     # random-domain DNS lookups                      (TODO)
-│   └── beacon.py          # same odd domain every 60 s                     (TODO)
+│   ├── dga_lookups.py     # random-domain DNS lookups                     
+│   └── beacon.py          # same odd domain every 60 s                     
 ├── results/               # figures + results tables
 └── report/                # final report + slides
 ```
