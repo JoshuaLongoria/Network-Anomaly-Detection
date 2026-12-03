@@ -3,7 +3,7 @@ import glob
 import os
 import pandas as pd
 
-ZEEK_DIR = "data/home/zeek"   # where the Pi export was unpacked
+ZEEK_DIR = "data/home"         # where the Pi export was unpacked (dated dirs + current/)
 OUT_DIR = "data/home"         # where conn_all.csv / dns_all.csv go
 
 
