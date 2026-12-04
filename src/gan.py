@@ -2,20 +2,19 @@
 gan.py — GAN anomaly detector for the network project.
 
 Idea (same as the VAE side): train ONLY on normal traffic. The generator
-learns to make fake "normal" connections; the discriminator learns to tell
-real normal from fake. At test time, score each connection by how UN-real the
-discriminator finds it:
+learns to make fake "normal" rows; the discriminator learns to tell real
+normal from fake. At test time, score each row by how UN-real it looks:
 
     anomaly score = 1 - D(x)          (higher = more suspicious)
 
 Train on label==0 rows only. Test on held-out normal + all attacks.
 
 Run:
-    python src/gan.py --data data/home/conn_features.csv --epochs 40
+    python src/gan.py --dataset conn      # conn_features.csv (scan/ssh/exfil)
+    python src/gan.py --dataset dns       # dns_features.csv  (dga/beacon/tunnel)
 
-Works on any feature CSV that has the NUMERIC + CATEGORICAL columns below
-plus a `label` column (0 normal / 1 attack). To run it on UNSW-NB15, change
-the two column lists to UNSW's names (see the commented block).
+For UNSW-NB15, add an entry to FEATURES below with its column names and pass
+--data pointing at the UNSW csv.
 """
 
 import argparse
@@ -28,13 +27,17 @@ import torch.optim as optim
 from sklearn.metrics import average_precision_score, roc_auc_score
 
 # ----------------------------------------------------------------------
-# Which columns are features (home conn_features.csv)
+# Which columns are features, per dataset: (numeric, categorical)
 # ----------------------------------------------------------------------
-NUMERIC = ["duration", "orig_bytes", "resp_bytes", "orig_pkts", "resp_pkts"]
-CATEGORICAL = ["proto", "service", "conn_state"]
-# For UNSW-NB15 instead:
-# NUMERIC = ["dur", "sbytes", "dbytes", "spkts", "dpkts"]
-# CATEGORICAL = ["proto", "service", "state"]
+FEATURES = {
+    "conn": (["duration", "orig_bytes", "resp_bytes", "orig_pkts", "resp_pkts"],
+             ["proto", "service", "conn_state"]),
+    "dns":  (["n_queries", "n_unique_domains", "frac_nxdomain",
+              "frac_txt", "avg_qlen", "avg_entropy"],
+             []),
+    # "unsw": (["dur", "sbytes", "dbytes", "spkts", "dpkts"],
+    #          ["proto", "service", "state"]),
+}
 
 NOISE_DIM = 16
 
@@ -42,18 +45,13 @@ NOISE_DIM = 16
 # ----------------------------------------------------------------------
 # Preprocessing  (the VAE must use these exact steps too)
 # ----------------------------------------------------------------------
-def preprocess(csv_path):
+def preprocess(csv_path, numeric, categorical):
     df = pd.read_csv(csv_path, low_memory=False)
     label = df["label"].to_numpy()
     attack = df["attack"].fillna("").to_numpy()
 
-    # log(1+x) tames the heavy-tailed counts (a few huge flows dominate otherwise)
-    num = np.log1p(df[NUMERIC].clip(lower=0).to_numpy(dtype=float))
-
-    # one-hot the categories (stable columns across the whole file)
-    cat = pd.get_dummies(df[CATEGORICAL].astype(str), prefix=CATEGORICAL)
-    cat_cols = list(cat.columns)
-    cat = cat.to_numpy(dtype=float)
+    # log(1+x) tames the heavy-tailed numbers (a few huge values dominate otherwise)
+    num = np.log1p(df[numeric].clip(lower=0).to_numpy(dtype=float))
 
     # standardize numerics using NORMAL rows only (don't leak attack stats)
     normal = label == 0
@@ -61,9 +59,18 @@ def preprocess(csv_path):
     std = num[normal].std(axis=0) + 1e-8
     num = (num - mean) / std
 
-    X = np.hstack([num, cat]).astype(np.float32)
+    # one-hot the categories (none for the DNS dataset)
+    if categorical:
+        cat = pd.get_dummies(df[categorical].astype(str), prefix=categorical)
+        n_cat = cat.shape[1]
+        cat = cat.to_numpy(dtype=float)
+        X = np.hstack([num, cat]).astype(np.float32)
+    else:
+        n_cat = 0
+        X = num.astype(np.float32)
+
     print(f"{csv_path}: {X.shape[0]:,} rows, {X.shape[1]} features "
-          f"({len(NUMERIC)} numeric + {len(cat_cols)} one-hot)")
+          f"({len(numeric)} numeric + {n_cat} one-hot)")
     return X, label, attack
 
 
@@ -176,28 +183,35 @@ def evaluate(D, X_test, y_test, device):
 # ----------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default="data/home/conn_features.csv")
+    ap.add_argument("--dataset", choices=list(FEATURES), default="conn")
+    ap.add_argument("--data", default=None,
+                    help="feature CSV (defaults to data/home/<dataset>_features.csv)")
     ap.add_argument("--epochs", type=int, default=40)
     ap.add_argument("--batch_size", type=int, default=256)
     ap.add_argument("--d_steps", type=int, default=1)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--out", default="results/gan_scores.csv")
     args = ap.parse_args()
 
+    numeric, categorical = FEATURES[args.dataset]
+    data = args.data or f"data/home/{args.dataset}_features.csv"
+    scores_out = f"results/gan_{args.dataset}_scores.csv"
+    history_out = f"results/gan_{args.dataset}_history.csv"
+    model_out = f"results/gan_{args.dataset}_discriminator.pt"
+
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    X, label, attack = preprocess(args.data)
+    X, label, attack = preprocess(data, numeric, categorical)
     X_train, X_test, y_test, a_test = split(X, label, attack, args.seed)
     G, D, history = train(X_train, X_test, y_test, device,
                           args.epochs, args.batch_size, args.d_steps, args.seed)
 
-    # save per-epoch history (for the drift plot) and final test scores
-    history.to_csv("results/gan_history.csv", index=False)
+    history.to_csv(history_out, index=False)
     D.eval()
     with torch.no_grad():
         dx = D(X_test.to(device)).cpu().numpy().ravel()
-    pd.DataFrame({"label": y_test, "attack": a_test, "score": 1 - dx}).to_csv(args.out, index=False)
-    torch.save(D.state_dict(), "results/gan_discriminator.pt")
-    print(f"\nSaved {args.out}, results/gan_history.csv, gan_discriminator.pt")
+    pd.DataFrame({"label": y_test, "attack": a_test,
+                  "score": 1 - dx}).to_csv(scores_out, index=False)
+    torch.save(D.state_dict(), model_out)
+    print(f"\nSaved {scores_out}, {history_out}, {model_out}")
 
 
 if __name__ == "__main__":

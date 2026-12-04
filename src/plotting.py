@@ -17,19 +17,19 @@ Run:
     python src/plotting.py
 """
 
+import argparse
+
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from sklearn.metrics import roc_curve, precision_recall_curve
 
-SCORES = "results/gan_scores.csv"
-HISTORY = "results/gan_history.csv"
 FPR_TARGET = 0.05            # flag 5% of normal traffic -> sets the threshold
 
 
-def load():
-    s = pd.read_csv(SCORES)
-    h = pd.read_csv(HISTORY)
+def load(dataset):
+    s = pd.read_csv(f"results/gan_{dataset}_scores.csv")
+    h = pd.read_csv(f"results/gan_{dataset}_history.csv")
     return s, h
 
 
@@ -40,19 +40,19 @@ def threshold_at_fpr(scores, labels, fpr=FPR_TARGET):
 
 
 # ----------------------------------------------------------------------
-def plot_drift(h):
+def plot_drift(h, tag):
     fig, ax = plt.subplots(figsize=(7, 4))
     ax.plot(h["epoch"], h["auroc"], label="AUROC", marker="o", ms=3)
     ax.plot(h["epoch"], h["auprc"], label="AUPRC", marker="s", ms=3)
     ax.set_xlabel("Epoch"); ax.set_ylabel("Score")
     ax.set_ylim(0, 1.02)
-    ax.set_title("GAN discriminator over training")
+    ax.set_title(f"GAN discriminator over training ({tag})")
     ax.legend(); ax.grid(alpha=0.3)
-    fig.tight_layout(); fig.savefig("results/drift.png", dpi=150)
-    print("wrote results/drift.png")
+    fig.tight_layout(); fig.savefig(f"results/{tag}_drift.png", dpi=150)
+    print(f"wrote results/{tag}_drift.png")
 
 
-def plot_hist(s, thr):
+def plot_hist(s, thr, tag):
     fig, ax = plt.subplots(figsize=(7, 4))
     normal = s.loc[s.label == 0, "score"]
     attack = s.loc[s.label == 1, "score"]
@@ -61,13 +61,13 @@ def plot_hist(s, thr):
     ax.hist(attack, bins=bins, alpha=0.6, density=True, label="attack")
     ax.axvline(thr, color="k", ls="--", lw=1, label=f"threshold (5% FPR)")
     ax.set_xlabel("anomaly score  (1 - D(x))"); ax.set_ylabel("density")
-    ax.set_title("Score distributions")
+    ax.set_title(f"Score distributions ({tag})")
     ax.legend(); ax.grid(alpha=0.3)
-    fig.tight_layout(); fig.savefig("results/score_hist.png", dpi=150)
-    print("wrote results/score_hist.png")
+    fig.tight_layout(); fig.savefig(f"results/{tag}_score_hist.png", dpi=150)
+    print(f"wrote results/{tag}_score_hist.png")
 
 
-def plot_roc_pr(s):
+def plot_roc_pr(s, tag):
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(11, 4))
     fpr, tpr, _ = roc_curve(s.label, s.score)
     a1.plot(fpr, tpr); a1.plot([0, 1], [0, 1], "k--", lw=1)
@@ -80,11 +80,11 @@ def plot_roc_pr(s):
                                    label=f"chance ({base:.3f})")
     a2.set_xlabel("Recall"); a2.set_ylabel("Precision")
     a2.set_title("Precision-Recall"); a2.legend(); a2.grid(alpha=0.3)
-    fig.tight_layout(); fig.savefig("results/roc_pr.png", dpi=150)
-    print("wrote results/roc_pr.png")
+    fig.tight_layout(); fig.savefig(f"results/{tag}_roc_pr.png", dpi=150)
+    print(f"wrote results/{tag}_roc_pr.png")
 
 
-def detection_by_attack(s, thr):
+def detection_by_attack(s, thr, tag):
     """Fraction of each attack type flagged at the 5% FPR threshold."""
     flagged = s.score >= thr
     rows = []
@@ -107,21 +107,24 @@ def detection_by_attack(s, thr):
     ax.tick_params(axis="x", rotation=30)
     for i, r in enumerate(rates):
         ax.text(i, r + 0.02, f"{r:.0%}", ha="center", fontsize=9)
-    fig.tight_layout(); fig.savefig("results/detection_by_attack.png", dpi=150)
-    print("wrote results/detection_by_attack.png")
+    fig.tight_layout(); fig.savefig(f"results/{tag}_detection_by_attack.png", dpi=150)
+    print(f"wrote results/{tag}_detection_by_attack.png")
 
 
 def main():
-    s, h = load()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dataset", default="conn", help="conn or dns")
+    tag = ap.parse_args().dataset
+
+    s, h = load(tag)
     thr = threshold_at_fpr(s.score.to_numpy(), s.label.to_numpy())
-    plot_drift(h)
-    plot_hist(s, thr)
-    plot_roc_pr(s)
+    plot_drift(h, tag)
+    plot_hist(s, thr, tag)
+    plot_roc_pr(s, tag)
     if "attack" in s.columns:
-        detection_by_attack(s, thr)
+        detection_by_attack(s, thr, tag)
     else:
-        print("\nNo 'attack' column in gan_scores.csv — re-run gan.py with the "
-              "attack-name edit to get the per-attack chart.")
+        print("\nNo 'attack' column — re-run gan.py to get the per-attack chart.")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 date,attack,attacker_ip,target_ip,start,end,command,notes
-2026-12-01,port_scan,100.70.83.160,100.70.83.177,00:37,00:42,nmap -sT -p 1-1000 100.70.83.177,2286 conns; Nmap 7.80 connect mode
-2026-12-02,ssh_bruteforce,100.70.83.160,100.70.83.177,16:45,16:55,nmap -p 22 --script ssh-brute,used Nmap default list ~3040 attempts; found testuser
-2026-12-02,dga_lookups,100.70.83.160,100.70.83.177,17:55,18:05,python dga_lookups.py,200 random .com lookups
-2026-12-02,beacon,100.70.83.160,100.70.83.177,19:56,20:17,python beacon.py,20 check-ins one per minute
-2026-12-02,exfiltration,100.70.83.160,100.70.83.177,20:40,21:05,scp testuser@pi:/tmp/secret.bin,200 MB pulled over SSH
-2026-12-02,dns_tunnel,100.70.83.160,100.70.83.177,21:16,21:20,python dns_tunnel.py,150 TXT lookups long random subdomains
+12/1/2026,port_scan,100.70.83.160,100.70.83.177,0:37,0:42,nmap -sT -p 1-1000 100.70.83.177,2286 conns; Nmap 7.80 connect mode
+12/2/2026,ssh_bruteforce,100.70.83.160,100.70.83.177,16:45,16:55,nmap -p 22 --script ssh-brute,used Nmap default list ~3040 attempts; found testuser
+12/2/2026,dga_lookups,100.70.83.160,100.70.83.177,17:55,18:05,python dga_lookups.py,200 random .com lookups
+12/2/2026,beacon,100.70.83.160,100.70.83.177,19:56,20:17,python beacon.py,20 check-ins one per minute
+12/2/2026,exfiltration,100.70.83.160,100.70.83.177,20:20,20:22,scp testuser@pi:/tmp/secret.bin,200 MB pulled over SSH
+12/2/2026,dns_tunnel,100.70.83.160,100.70.83.177,21:16,21:20,python dns_tunnel.py,150 TXT lookups long random subdomains
