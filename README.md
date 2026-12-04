@@ -159,13 +159,30 @@ The gap between the two is our generalization result.
 
 ## Who did what
 
-| Josh | Angelique |
+| Joshua | Angelique |
 |---|---|
 | Zeek + Pi-hole data collection | UNSW-NB15 preprocessing |
 | Simulated attacks + attack log | VAE and GAN training |
 | Home feature extraction, alerting script | Evaluation (AUROC, AUPRC, per-attack results) |
 
+
+
 Report, discussion and presentation are shared.
+
+---
+
+## Status
+
+- [X]  Zeek + Pi-hole data collection
+- [X]  Simulated attacks + attack log
+- [X]  Home feature extraction
+- [ ]  alerting script
+- [ ]  UNSW-NB15 preprocessing
+- [ ]  VAE training
+- [ ]  GAN training
+- [ ]  Evaluation (AUROC, AUPRC, per-attack results)
+- [ ]  Report
+- [X]  Presentation
 
 ---
 
