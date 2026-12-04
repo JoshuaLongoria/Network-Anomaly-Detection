@@ -13,6 +13,9 @@ data/home/*
 
 results/*
 !results/.gitkeep
+!results/*.png
+!results/*.csv
+!results/*.pt
 *.pt
 *.pth
 
