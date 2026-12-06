@@ -177,9 +177,9 @@ Report, discussion and presentation are shared.
 - [X]  Simulated attacks + attack log
 - [X]  Home feature extraction
 - [ ]  alerting script
-- [ ]  UNSW-NB15 preprocessing
-- [ ]  VAE training
-- [ ]  GAN training
+- [X]  UNSW-NB15 preprocessing
+- [X]  VAE training
+- [X]  GAN training
 - [ ]  Evaluation (AUROC, AUPRC, per-attack results)
 - [ ]  Report
 - [X]  Presentation
