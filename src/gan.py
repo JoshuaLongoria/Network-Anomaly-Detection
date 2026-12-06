@@ -7,17 +7,20 @@ normal from fake. At test time, score each row by how UN-real it looks:
 
     anomaly score = 1 - D(x)          (higher = more suspicious)
 
-Train on label==0 rows only. Test on held-out normal + all attacks.
+Train on normal only. Test on held-out normal + all attacks.
 
-Run:
-    python src/gan.py --dataset conn      # conn_features.csv (scan/ssh/exfil)
-    python src/gan.py --dataset dns       # dns_features.csv  (dga/beacon/tunnel)
-
-For UNSW-NB15, add an entry to FEATURES below with its column names and pass
---data pointing at the UNSW csv.
+Two input formats:
+  CSV  (home data) — Joshua's features_home.py output, preprocessed inline here:
+      python src/gan.py --dataset conn
+      python src/gan.py --dataset dns
+  NPY  (UNSW) — Angelique's preprocess.py output, already model-ready,
+      so the GAN and VAE read the identical arrays:
+      python src/gan.py --format npy --data_dir processed_unsw --features all
 """
 
 import argparse
+import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -27,7 +30,7 @@ import torch.optim as optim
 from sklearn.metrics import average_precision_score, roc_auc_score
 
 # ----------------------------------------------------------------------
-# Which columns are features, per dataset: (numeric, categorical)
+# CSV feature sets (home data), per dataset: (numeric, categorical)
 # ----------------------------------------------------------------------
 FEATURES = {
     "conn": (["duration", "orig_bytes", "resp_bytes", "orig_pkts", "resp_pkts"],
@@ -35,36 +38,33 @@ FEATURES = {
     "dns":  (["n_queries", "n_unique_domains", "frac_nxdomain",
               "frac_txt", "avg_qlen", "avg_entropy"],
              []),
-    # "unsw": (["dur", "sbytes", "dbytes", "spkts", "dpkts"],
-    #          ["proto", "service", "state"]),
 }
+
+# UNSW column groups (match preprocess.py / vae.py exactly)
+UNSW_CAT = ["proto", "service", "state"]
+UNSW_SHARED_NUMERIC = ["dur", "spkts", "dpkts", "sbytes", "dbytes"]
 
 NOISE_DIM = 16
 
 
 # ----------------------------------------------------------------------
-# Preprocessing  (the VAE must use these exact steps too)
+# CSV preprocessing (home data; the VAE must use these exact steps too)
 # ----------------------------------------------------------------------
-def preprocess(csv_path, numeric, categorical):
+def preprocess_csv(csv_path, numeric, categorical):
     df = pd.read_csv(csv_path, low_memory=False)
     label = df["label"].to_numpy()
     attack = df["attack"].fillna("").to_numpy()
 
-    # log(1+x) tames the heavy-tailed numbers (a few huge values dominate otherwise)
     num = np.log1p(df[numeric].clip(lower=0).to_numpy(dtype=float))
-
-    # standardize numerics using NORMAL rows only (don't leak attack stats)
     normal = label == 0
     mean = num[normal].mean(axis=0)
     std = num[normal].std(axis=0) + 1e-8
     num = (num - mean) / std
 
-    # one-hot the categories (none for the DNS dataset)
     if categorical:
         cat = pd.get_dummies(df[categorical].astype(str), prefix=categorical)
         n_cat = cat.shape[1]
-        cat = cat.to_numpy(dtype=float)
-        X = np.hstack([num, cat]).astype(np.float32)
+        X = np.hstack([num, cat.to_numpy(dtype=float)]).astype(np.float32)
     else:
         n_cat = 0
         X = num.astype(np.float32)
@@ -74,25 +74,60 @@ def preprocess(csv_path, numeric, categorical):
     return X, label, attack
 
 
-def split(X, label, attack, seed):
+def split_csv(X, label, attack, seed):
     """Normal -> 80% train / 20% held-out. Test = held-out normal + all attacks."""
     rng = np.random.default_rng(seed)
     normal_idx = np.where(label == 0)[0]
     attack_idx = np.where(label == 1)[0]
     rng.shuffle(normal_idx)
-
     cut = int(0.8 * len(normal_idx))
-    train_idx = normal_idx[:cut]
-    test_idx = np.concatenate([normal_idx[cut:], attack_idx])
+    train_idx, test_idx = normal_idx[:cut], np.concatenate([normal_idx[cut:], attack_idx])
 
     X_train = torch.tensor(X[train_idx])
     X_test = torch.tensor(X[test_idx])
     y_test = label[test_idx]
     a_test = attack[test_idx]
-
     print(f"train: {len(train_idx):,} normal | "
           f"test: {len(test_idx):,} ({int(y_test.sum()):,} attack)")
     return X_train, X_test, y_test, a_test
+
+
+# ----------------------------------------------------------------------
+# NPY loading (UNSW; teammate's preprocess.py output — already model-ready)
+# ----------------------------------------------------------------------
+def load_npy(data_dir, features="all", clip=10.0):
+    d = Path(data_dir)
+    art = json.loads((d / "artifacts.json").read_text())
+    cols = art["feature_columns"]
+    num_set = set(art["numeric_columns"])
+
+    num_names = [c for c in art["numeric_columns"]
+                 if features == "all" or c in UNSW_SHARED_NUMERIC]
+    groups = [[c for c in cols if c not in num_set and c.startswith(col + "_")]
+              for col in UNSW_CAT]
+    order = num_names + [c for g in groups for c in g]
+    idx = [cols.index(c) for c in order]
+    n_num = len(num_names)
+
+    def get(name):
+        X = np.load(d / name).astype("float32")[:, idx]
+        if clip:                              # tame extreme scaled values (match vae.py)
+            X[:, :n_num] = np.clip(X[:, :n_num], -clip, clip)
+        return X
+
+    X_train = get("X_train_normal.npy")       # already the normal training rows
+    X_test = get("X_test.npy")
+    y_test = np.load(d / "y_test.npy")
+    cat_path = d / "attack_cat_test.npy"
+    attack = (np.load(cat_path, allow_pickle=True).astype(str)
+              if cat_path.exists() else np.array([""] * len(y_test)))
+    attack = np.where(y_test == 1, attack, "")   # blank attack name on normal rows
+
+    print(f"{data_dir}: train {X_train.shape[0]:,} normal, "
+          f"test {X_test.shape[0]:,} ({int((y_test == 1).sum()):,} attack), "
+          f"{X_train.shape[1]} features ({n_num} numeric)")
+    return (torch.tensor(X_train), torch.tensor(X_test),
+            y_test.astype(int), attack)
 
 
 # ----------------------------------------------------------------------
@@ -139,14 +174,12 @@ def train(X_train, X_test, y_test, device, epochs, batch_size, d_steps, seed):
         torch.utils.data.TensorDataset(X_train),
         batch_size=batch_size, shuffle=True, drop_last=True)
 
-    history = []   # AUROC/AUPRC per epoch -> the "discriminator drift" plot
+    history = []
     for epoch in range(1, epochs + 1):
         G.train(); D.train()
         for (real,) in loader:
             real = real.to(device)
             n = real.size(0)
-
-            # --- discriminator: real normal -> 1, fake -> 0 ---
             for _ in range(d_steps):
                 z = torch.randn(n, NOISE_DIM, device=device)
                 fake = G(z).detach()
@@ -154,11 +187,8 @@ def train(X_train, X_test, y_test, device, epochs, batch_size, d_steps, seed):
                 d_loss = -torch.mean(torch.log(d_real + 1e-8) +
                                      torch.log(1 - d_fake + 1e-8))
                 d_opt.zero_grad(); d_loss.backward(); d_opt.step()
-
-            # --- generator: wants D(fake) -> 1 ---
             z = torch.randn(n, NOISE_DIM, device=device)
-            g_fake = D(G(z))
-            g_loss = -torch.mean(torch.log(g_fake + 1e-8))
+            g_loss = -torch.mean(torch.log(D(G(z)) + 1e-8))
             g_opt.zero_grad(); g_loss.backward(); g_opt.step()
 
         auroc, auprc, dx = evaluate(D, X_test, y_test, device)
@@ -166,7 +196,6 @@ def train(X_train, X_test, y_test, device, epochs, batch_size, d_steps, seed):
                         "D(x)": dx, "d_loss": d_loss.item()})
         print(f"[{epoch:3d}] d_loss {d_loss.item():.3f}  D(x) {dx:.2f}  "
               f"AUROC {auroc:.3f}  AUPRC {auprc:.3f}")
-
     return G, D, pd.DataFrame(history)
 
 
@@ -174,33 +203,46 @@ def evaluate(D, X_test, y_test, device):
     D.eval()
     with torch.no_grad():
         dx = D(X_test.to(device)).cpu().numpy().ravel()
-    score = 1 - dx                      # higher = more anomalous
-    auroc = roc_auc_score(y_test, score)
-    auprc = average_precision_score(y_test, score)
-    return auroc, auprc, float(dx.mean())
+    score = 1 - dx
+    return (roc_auc_score(y_test, score),
+            average_precision_score(y_test, score), float(dx.mean()))
 
 
 # ----------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--format", choices=["csv", "npy"], default="csv")
+    # CSV (home) options
     ap.add_argument("--dataset", choices=list(FEATURES), default="conn")
     ap.add_argument("--data", default=None,
-                    help="feature CSV (defaults to data/home/<dataset>_features.csv)")
+                    help="CSV path (defaults to data/home/<dataset>_features.csv)")
+    # NPY (UNSW) options
+    ap.add_argument("--data_dir", default="processed_unsw")
+    ap.add_argument("--features", choices=["all", "shared"], default="all")
+    ap.add_argument("--clip", type=float, default=10.0)
+    # shared options
+    ap.add_argument("--tag", default=None, help="output name tag (default: dataset / 'unsw')")
     ap.add_argument("--epochs", type=int, default=40)
     ap.add_argument("--batch_size", type=int, default=256)
     ap.add_argument("--d_steps", type=int, default=1)
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
 
-    numeric, categorical = FEATURES[args.dataset]
-    data = args.data or f"data/home/{args.dataset}_features.csv"
-    scores_out = f"results/gan_{args.dataset}_scores.csv"
-    history_out = f"results/gan_{args.dataset}_history.csv"
-    model_out = f"results/gan_{args.dataset}_discriminator.pt"
+    if args.format == "npy":
+        X_train, X_test, y_test, a_test = load_npy(args.data_dir, args.features, args.clip)
+        tag = args.tag or "unsw"
+    else:
+        numeric, categorical = FEATURES[args.dataset]
+        data = args.data or f"data/home/{args.dataset}_features.csv"
+        X, label, attack = preprocess_csv(data, numeric, categorical)
+        X_train, X_test, y_test, a_test = split_csv(X, label, attack, args.seed)
+        tag = args.tag or args.dataset
+
+    scores_out = f"results/gan_{tag}_scores.csv"
+    history_out = f"results/gan_{tag}_history.csv"
+    model_out = f"results/gan_{tag}_discriminator.pt"
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    X, label, attack = preprocess(data, numeric, categorical)
-    X_train, X_test, y_test, a_test = split(X, label, attack, args.seed)
     G, D, history = train(X_train, X_test, y_test, device,
                           args.epochs, args.batch_size, args.d_steps, args.seed)
 

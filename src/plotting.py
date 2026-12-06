@@ -18,6 +18,7 @@ Run:
 """
 
 import argparse
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -27,10 +28,17 @@ from sklearn.metrics import roc_curve, precision_recall_curve
 FPR_TARGET = 0.05            # flag 5% of normal traffic -> sets the threshold
 
 
-def load(dataset):
-    s = pd.read_csv(f"results/gan_{dataset}_scores.csv")
-    h = pd.read_csv(f"results/gan_{dataset}_history.csv")
-    return s, h
+def load_scores(model, dataset):
+    return pd.read_csv(f"results/{model}_{dataset}_scores.csv")
+
+
+def load_history(model, dataset):
+    p = Path(f"results/{model}_{dataset}_history.csv")
+    if p.exists():
+        h = pd.read_csv(p)
+        if {"auroc", "auprc"}.issubset(h.columns):
+            return h
+    return None
 
 
 def threshold_at_fpr(scores, labels, fpr=FPR_TARGET):
@@ -46,7 +54,7 @@ def plot_drift(h, tag):
     ax.plot(h["epoch"], h["auprc"], label="AUPRC", marker="s", ms=3)
     ax.set_xlabel("Epoch"); ax.set_ylabel("Score")
     ax.set_ylim(0, 1.02)
-    ax.set_title(f"GAN discriminator over training ({tag})")
+    ax.set_title(f"AUROC / AUPRC over training ({tag})")
     ax.legend(); ax.grid(alpha=0.3)
     fig.tight_layout(); fig.savefig(f"results/{tag}_drift.png", dpi=150)
     print(f"wrote results/{tag}_drift.png")
@@ -113,18 +121,24 @@ def detection_by_attack(s, thr, tag):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dataset", default="conn", help="conn or dns")
-    tag = ap.parse_args().dataset
+    ap.add_argument("--model", default="gan", help="gan or vae")
+    ap.add_argument("--dataset", default="conn", help="conn, dns, unsw, ...")
+    args = ap.parse_args()
+    tag = f"{args.model}_{args.dataset}"      # used in output filenames + titles
 
-    s, h = load(tag)
+    s = load_scores(args.model, args.dataset)
+    h = load_history(args.model, args.dataset)
     thr = threshold_at_fpr(s.score.to_numpy(), s.label.to_numpy())
-    plot_drift(h, tag)
+    if h is not None:
+        plot_drift(h, tag)
+    else:
+        print("no per-epoch history with auroc/auprc — skipping drift plot")
     plot_hist(s, thr, tag)
     plot_roc_pr(s, tag)
     if "attack" in s.columns:
         detection_by_attack(s, thr, tag)
     else:
-        print("\nNo 'attack' column — re-run gan.py to get the per-attack chart.")
+        print("\nNo 'attack' column in the scores file.")
 
 
 if __name__ == "__main__":
