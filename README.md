@@ -176,11 +176,11 @@ Report, discussion and presentation are shared.
 - [X]  Zeek + Pi-hole data collection
 - [X]  Simulated attacks + attack log
 - [X]  Home feature extraction
-- [ ]  alerting script
+- [X]  alerting script
 - [X]  UNSW-NB15 preprocessing
 - [X]  VAE training
 - [X]  GAN training
-- [ ]  Evaluation (AUROC, AUPRC, per-attack results)
+- [X]  Evaluation (AUROC, AUPRC, per-attack results)
 - [ ]  Report
 - [X]  Presentation
 
