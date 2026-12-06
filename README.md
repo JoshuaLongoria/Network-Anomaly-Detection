@@ -143,15 +143,15 @@ Home Zeek logs don't contain every UNSW-NB15 feature, so we use a **shared subse
 
 Both models trained on normal traffic only; attacks appear only at test time.
 
-| Dataset | GAN AUROC | VAE AUROC | Winner |
+| Dataset | GAN AUROC / AUPRC | VAE AUROC / AUPRC | Winner |
 |---|---|---|---|
-| UNSW-NB15 (hard benchmark) | unstable, 0.3–0.85 across epochs | ~0.90 stable *(confirm exact)* | **VAE** |
-| Home connection (easy) | 0.99 stable | ~0.99 stable *(confirm exact)* | tie |
-| Home DNS (subtle) | unstable, ~0.4 | 0.88 stable | **VAE** |
+| UNSW-NB15 (hard benchmark) | 0.64 / 0.76 (unstable) | **0.90 / 0.93** (stable) | **VAE** |
+| Home connection (easy) | 0.99 / 0.96 (stable) | **1.00 / 0.99** (stable) | tie |
+| Home DNS (subtle) | 0.41 / 0.03 (unstable) | **0.88 / 0.29** (stable) | **VAE** |
 
 **Main finding:** On obvious attacks, both models do well. On attacks that blend into normal traffic (UNSW, home DNS), the VAE's ELBO stays stable and ranks attacks reliably, while the GAN discriminator is unstable across epochs and sometimes inverts (AUROC below 0.5). The discriminator estimates "real vs. generated," not probability, so it is unreliable where attacks resemble normal traffic. The ELBO is a true density bound, so it is not.
 
-**Stability:** standard deviation of AUROC across training epochs ≈ 0.15 (GAN, UNSW) vs. ≈ 0.006 (VAE).
+**Stability (standard deviation of AUROC across training epochs):** GAN 0.15 (UNSW) and 0.21 (home DNS) vs. VAE 0.0006 (home conn) and 0.005 (home DNS) — the VAE's AUROC is roughly 30–300× steadier.
 
 **Per-attack detection at 5% FPR (VAE on UNSW):** Generic 97%, Analysis 92%, Backdoor 91%, DoS 78% caught; Exploits 49%, Worms 27%, Fuzzers 26%, Reconnaissance 13%, Shellcode 1% missed. High-footprint attacks are flagged; stealthy, low-footprint ones are missed.
 
